@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-abuse.ch Terminal — a local GUI for the abuse.ch / Spamhaus community APIs
+abuse.ch Terminal — a local GUI for the abuse.ch / Spamhaus commercial APIs
 ==========================================================================
 
 Covers URLhaus, ThreatFox, MalwareBazaar and YARAify. Runs a small local
