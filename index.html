@@ -1,0 +1,799 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>abuse.ch / Spamhaus Terminal</title>
+<style>
+  /* ---------- Swiss Terminal palette ---------- */
+  :root{
+    --bg:#0e1116;            /* deep charcoal */
+    --bg-2:#151a21;          /* panel */
+    --bg-3:#1b2129;          /* raised */
+    --line:#27303b;          /* hairline */
+    --ink:#e7edf3;           /* primary text */
+    --ink-dim:#94a3b3;       /* secondary text */
+    --ink-faint:#5d6b7a;     /* tertiary */
+    --red:#e3000f;           /* Swiss red — the one accent */
+    --red-dim:#9c1118;
+    --green:#3fb950;
+    --amber:#d29922;
+    --blue:#58a6ff;
+    --mono:"SF Mono",ui-monospace,"JetBrains Mono","Cascadia Code",Menlo,Consolas,monospace;
+    --sans:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    --radius:4px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    background:var(--bg);color:var(--ink);font-family:var(--sans);
+    font-size:14px;line-height:1.5;
+    background-image:
+      linear-gradient(transparent 95%, rgba(255,255,255,.012) 95%),
+      linear-gradient(90deg, transparent 95%, rgba(255,255,255,.012) 95%);
+    background-size:32px 32px;
+  }
+  ::selection{background:var(--red);color:#fff}
+  a{color:var(--blue);text-decoration:none}
+  a:hover{text-decoration:underline}
+
+  /* ---------- layout ---------- */
+  .app{display:flex;flex-direction:column;height:100vh}
+  header{
+    display:flex;align-items:center;gap:16px;
+    padding:0 20px;height:54px;border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg,var(--bg-2),var(--bg));
+    flex:0 0 auto;
+  }
+  .brand{display:flex;align-items:center;gap:10px;font-family:var(--mono);font-weight:600;letter-spacing:.02em}
+  .brand .mark{
+    width:22px;height:22px;border-radius:3px;background:var(--red);
+    display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px;
+    box-shadow:0 0 0 1px rgba(255,255,255,.06), 0 0 18px rgba(227,0,15,.35);
+  }
+  .brand small{color:var(--ink-faint);font-weight:400}
+  header .spacer{flex:1}
+
+  .auth-bar{display:flex;align-items:center;gap:8px}
+  .auth-bar input{
+    background:var(--bg-3);border:1px solid var(--line);color:var(--ink);
+    font-family:var(--mono);font-size:12px;padding:6px 9px;border-radius:var(--radius);
+    width:260px;transition:border-color .15s,box-shadow .15s;
+  }
+  .auth-bar input:focus{outline:none;border-color:var(--red-dim);box-shadow:0 0 0 2px rgba(227,0,15,.18)}
+  .auth-bar select{
+    background:var(--bg-3);border:1px solid var(--line);color:var(--ink-dim);
+    font-family:var(--mono);font-size:12px;padding:6px 8px;border-radius:var(--radius);
+  }
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--ink-faint);flex:0 0 auto}
+  .dot.live{background:var(--green);box-shadow:0 0 8px var(--green)}
+  .dot.err{background:var(--red);box-shadow:0 0 8px var(--red)}
+
+  main{display:grep;flex:1;min-height:0;display:grid;grid-template-columns:230px 360px 1fr}
+  @media(max-width:1100px){main{grid-template-columns:200px 320px 1fr}}
+
+  /* ---------- service rail ---------- */
+  .rail{border-right:1px solid var(--line);background:var(--bg-2);overflow-y:auto;padding:14px 0}
+  .rail h4{
+    margin:0;padding:6px 18px;font-family:var(--mono);font-size:10px;letter-spacing:.14em;
+    text-transform:uppercase;color:var(--ink-faint);
+  }
+  .svc{
+    display:flex;align-items:center;gap:10px;padding:9px 18px;cursor:pointer;
+    border-left:2px solid transparent;color:var(--ink-dim);
+  }
+  .svc:hover{background:var(--bg-3);color:var(--ink)}
+  .svc.active{background:var(--bg-3);color:var(--ink);border-left-color:var(--red)}
+  .svc .tag{font-family:var(--mono);font-size:9px;color:var(--ink-faint);margin-left:auto}
+  .svc .swatch{width:9px;height:9px;border-radius:2px;flex:0 0 auto}
+
+  /* ---------- request column ---------- */
+  .req{border-right:1px solid var(--line);background:var(--bg);overflow-y:auto;display:flex;flex-direction:column}
+  .req-head{padding:16px 18px 8px}
+  .req-head .svc-title{font-family:var(--mono);font-size:16px;font-weight:600;display:flex;align-items:center;gap:8px}
+  .req-head .svc-sub{color:var(--ink-faint);font-size:12px;margin-top:2px}
+  .endpoint-pick{padding:6px 18px 14px}
+  .endpoint-pick label{display:block;font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-faint);margin-bottom:6px}
+  select.endpoint{
+    width:100%;background:var(--bg-3);border:1px solid var(--line);color:var(--ink);
+    font-family:var(--mono);font-size:13px;padding:9px 10px;border-radius:var(--radius);cursor:pointer;
+  }
+  select.endpoint:focus{outline:none;border-color:var(--red-dim)}
+  .ep-desc{padding:0 18px 10px;color:var(--ink-dim);font-size:12px;min-height:18px}
+
+  form{padding:4px 18px 20px;display:flex;flex-direction:column;gap:14px}
+  .field label{display:block;font-family:var(--mono);font-size:11px;color:var(--ink-dim);margin-bottom:5px}
+  .field label .req-star{color:var(--red);margin-left:3px}
+  .field input[type=text],.field input[type=number],.field textarea,.field select{
+    width:100%;background:var(--bg-3);border:1px solid var(--line);color:var(--ink);
+    font-family:var(--mono);font-size:13px;padding:8px 10px;border-radius:var(--radius);
+  }
+  .field input:focus,.field textarea:focus,.field select:focus{outline:none;border-color:var(--red-dim);box-shadow:0 0 0 2px rgba(227,0,15,.15)}
+  .field textarea{resize:vertical;min-height:64px;line-height:1.45}
+  .field .hint{color:var(--ink-faint);font-size:11px;margin-top:4px}
+  .checkrow{display:flex;align-items:center;gap:9px;cursor:pointer;user-select:none}
+  .checkrow input{width:16px;height:16px;accent-color:var(--red);cursor:pointer}
+  .checkrow span{font-family:var(--mono);font-size:12px;color:var(--ink-dim)}
+  .file-drop{
+    border:1px dashed var(--line);border-radius:var(--radius);padding:18px;text-align:center;
+    color:var(--ink-faint);font-family:var(--mono);font-size:12px;cursor:pointer;background:var(--bg-2);
+  }
+  .file-drop.has{border-color:var(--green);color:var(--ink)}
+
+  .run{
+    display:flex;align-items:center;justify-content:center;gap:8px;
+    background:var(--red);color:#fff;border:none;border-radius:var(--radius);
+    font-family:var(--mono);font-size:13px;font-weight:600;letter-spacing:.03em;
+    padding:11px;cursor:pointer;margin-top:2px;transition:background .15s,transform .05s;
+  }
+  .run:hover{background:#ff1422}
+  .run:active{transform:translateY(1px)}
+  .run:disabled{background:var(--bg-3);color:var(--ink-faint);cursor:not-allowed}
+
+  /* ---------- results column ---------- */
+  .out{background:var(--bg);overflow:hidden;display:flex;flex-direction:column;min-width:0}
+  .out-bar{
+    display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line);
+    flex:0 0 auto;background:var(--bg-2);
+  }
+  .out-bar .status{font-family:var(--mono);font-size:11px;color:var(--ink-dim)}
+  .pill{font-family:var(--mono);font-size:10px;padding:3px 7px;border-radius:3px;border:1px solid var(--line)}
+  .pill.ok{color:var(--green);border-color:rgba(63,185,80,.4)}
+  .pill.bad{color:var(--red);border-color:rgba(227,0,15,.4)}
+  .out-bar .spacer{flex:1}
+  .viewtabs{display:flex;gap:2px;background:var(--bg-3);border-radius:var(--radius);padding:2px}
+  .viewtabs button{
+    background:transparent;border:none;color:var(--ink-dim);font-family:var(--mono);font-size:11px;
+    padding:4px 10px;border-radius:3px;cursor:pointer;
+  }
+  .viewtabs button.active{background:var(--red);color:#fff}
+  .btn-ghost{
+    background:var(--bg-3);border:1px solid var(--line);color:var(--ink-dim);
+    font-family:var(--mono);font-size:11px;padding:5px 10px;border-radius:var(--radius);cursor:pointer;
+  }
+  .btn-ghost:hover{color:var(--ink);border-color:var(--ink-faint)}
+  .btn-ghost:disabled{opacity:.4;cursor:not-allowed}
+
+  .out-body{flex:1;overflow:auto;min-height:0}
+  .empty{display:grid;place-items:center;height:100%;color:var(--ink-faint);text-align:center;padding:40px}
+  .empty .big{font-family:var(--mono);font-size:13px;margin-bottom:6px;color:var(--ink-dim)}
+  .empty .small{font-size:12px;max-width:380px}
+
+  /* summary cards */
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;padding:16px}
+  .card{background:var(--bg-2);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px}
+  .card .k{font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-faint)}
+  .card .v{font-family:var(--mono);font-size:20px;margin-top:4px;color:var(--ink)}
+  .card .v.red{color:var(--red)}.card .v.green{color:var(--green)}.card .v.amber{color:var(--amber)}
+
+  /* table */
+  table{border-collapse:collapse;width:100%;font-family:var(--mono);font-size:12px}
+  thead th{
+    position:sticky;top:0;background:var(--bg-3);color:var(--ink-dim);text-align:left;
+    padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap;cursor:pointer;user-select:none;
+    font-weight:600;z-index:2;
+  }
+  thead th:hover{color:var(--ink)}
+  thead th .arr{color:var(--red);margin-left:4px}
+  tbody td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top;color:var(--ink-dim);max-width:380px;overflow:hidden;text-overflow:ellipsis}
+  tbody tr:hover{background:var(--bg-2)}
+  tbody td .mono{color:var(--ink)}
+  td.wrap{white-space:normal;word-break:break-all}
+  .badge{display:inline-block;padding:1px 6px;border-radius:3px;font-size:10px;border:1px solid var(--line);color:var(--ink-dim)}
+  .badge.tlp-RED{color:#ff5c5c;border-color:#ff5c5c}
+  .badge.tlp-AMBER{color:var(--amber);border-color:var(--amber)}
+  .badge.tlp-GREEN{color:var(--green);border-color:var(--green)}
+  .badge.tlp-WHITE{color:var(--ink);border-color:var(--ink-faint)}
+  .status-online{color:var(--green)} .status-offline{color:var(--ink-faint)}
+  .conf{display:inline-block;min-width:34px}
+
+  /* json view */
+  pre.json{margin:0;padding:16px;font-family:var(--mono);font-size:12px;color:var(--ink-dim);white-space:pre;tab-size:2}
+  .json .s{color:#a5d6a3}.json .n{color:#f8c555}.json .b{color:var(--blue)}.json .k{color:#e3a8ff}.json .nl{color:var(--ink-faint)}
+
+  /* request log strip — the signature element */
+  .log{flex:0 0 auto;border-top:1px solid var(--line);background:#0a0d11;max-height:130px;overflow-y:auto}
+  .log-head{display:flex;align-items:center;gap:8px;padding:6px 12px;position:sticky;top:0;background:#0a0d11;border-bottom:1px solid var(--line)}
+  .log-head .t{font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-faint)}
+  .log-head .clr{margin-left:auto;font-size:10px;color:var(--ink-faint);cursor:pointer;font-family:var(--mono)}
+  .log-head .clr:hover{color:var(--ink-dim)}
+  .log-line{display:flex;gap:10px;padding:3px 12px;font-family:var(--mono);font-size:11px;border-bottom:1px solid rgba(255,255,255,.03)}
+  .log-line .ts{color:var(--ink-faint)}
+  .log-line .svc{color:var(--blue)}
+  .log-line .ep{color:var(--ink-dim);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .log-line .code.ok{color:var(--green)}
+  .log-line .code.bad{color:var(--red)}
+
+  .toast{
+    position:fixed;bottom:18px;left:50%;transform:translateX(-50%);
+    background:var(--bg-3);border:1px solid var(--line);color:var(--ink);
+    font-family:var(--mono);font-size:12px;padding:9px 16px;border-radius:var(--radius);
+    box-shadow:0 8px 30px rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:50;
+  }
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(-4px)}
+  .spin{width:13px;height:13px;border:2px solid rgba(255,255,255,.25);border-top-color:#fff;border-radius:50%;animation:sp .7s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  .filter-box{margin-left:auto;display:flex;gap:6px;align-items:center}
+  .filter-box input{background:var(--bg-3);border:1px solid var(--line);color:var(--ink);font-family:var(--mono);font-size:11px;padding:4px 8px;border-radius:var(--radius);width:160px}
+  .rowcount{font-family:var(--mono);font-size:11px;color:var(--ink-faint)}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">
+      <span class="mark">A</span>
+      <div>Spamhaus&nbsp;Terminal <small>// api.spamhaus.com</small></div>
+    </div>
+    <div class="spacer"></div>
+    <div class="auth-bar">
+      <span class="dot" id="healthDot" title="server status"></span>
+      <select id="authMode" title="Auth scheme">
+        <option value="bearer" selected>Bearer / JWT</option>
+        <option value="auth-key">Auth-Key</option>
+      </select>
+      <input id="authKey" type="password" placeholder="paste your Spamhaus token" autocomplete="off" spellcheck="false">
+      <button class="btn-ghost" id="toggleKey" title="show/hide">👁</button>
+    </div>
+  </header>
+
+  <main>
+    <nav class="rail" id="rail"></nav>
+
+    <section class="req">
+      <div class="req-head">
+        <div class="svc-title" id="svcTitle"></div>
+        <div class="svc-sub" id="svcSub"></div>
+      </div>
+      <div class="endpoint-pick">
+        <label>Operation</label>
+        <select class="endpoint" id="endpointSel"></select>
+      </div>
+      <div class="ep-desc" id="epDesc"></div>
+      <form id="reqForm" autocomplete="off"></form>
+    </section>
+
+    <section class="out">
+      <div class="out-bar">
+        <span class="status" id="outStatus">idle</span>
+        <span id="outPill"></span>
+        <span class="spacer"></span>
+        <div class="filter-box" id="filterWrap" style="display:none">
+          <input id="filterInput" placeholder="filter rows…">
+          <span class="rowcount" id="rowCount"></span>
+        </div>
+        <div class="viewtabs" id="viewTabs" style="display:none">
+          <button data-view="table" class="active">table</button>
+          <button data-view="cards">summary</button>
+          <button data-view="json">json</button>
+        </div>
+        <button class="btn-ghost" id="exportCsv" disabled>CSV</button>
+        <button class="btn-ghost" id="exportJson" disabled>JSON</button>
+      </div>
+      <div class="out-body" id="outBody">
+        <div class="empty">
+          <div class="big">No request run yet</div>
+          <div class="small">Pick a service on the left, choose an operation, fill the form, and hit run. Results render as a sortable table here. Your Auth-Key stays in this browser tab.</div>
+        </div>
+      </div>
+      <div class="log">
+        <div class="log-head"><span class="t">request log</span><span class="clr" id="clearLog">clear</span></div>
+        <div id="logBody"></div>
+      </div>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+
+/* =====================================================================
+   REQUEST CATALOG
+   Modernized for the Spamhaus Intelligence REST APIs
+   ===================================================================== */
+
+const F = {  // field factory helpers
+  text:(name,label,opt={})=>({name,label,type:"text",...opt}),
+  num :(name,label,opt={})=>({name,label,type:"number",...opt}),
+  area:(name,label,opt={})=>({name,label,type:"area",...opt}),
+  check:(name,label,opt={})=>({name,label,type:"check",...opt}),
+  sel :(name,label,options,opt={})=>({name,label,type:"select",options,...opt}),
+  file:(name,label,opt={})=>({name,label,type:"file",...opt}),
+};
+
+const SERVICES = {
+  urlhaus:{
+    name:"URLhaus", tag:"BEARER", swatch:"#e3000f",
+    blurb:"Malicious URLs used for malware distribution.",
+    ops:[
+      { id:"get_urls", label:"List URLs", desc:"Fetch malicious URLs.",
+        method:"GET", path:"urls",
+        fields:[ F.text("tag","Tag (e.g. elf)"), F.sel("url_status","Status",[["","any"],["online","online"],["offline","offline"]]), F.num("page_size","Page Size (max 1000)",{value:100}) ],
+        dataKey:"items" },
+      { id:"get_payloads", label:"List Payloads", desc:"Fetch downloaded payloads.",
+        method:"GET", path:"payloads",
+        fields:[ F.text("tag","Tag"), F.text("file_type","File Type"), F.num("page_size","Page Size",{value:100}) ],
+        dataKey:"items" },
+      { id:"get_hosts", label:"List Hosts", desc:"Fetch malicious hosts.",
+        method:"GET", path:"hosts",
+        fields:[ F.text("tag","Tag"), F.sel("host_status","Status",[["","any"],["online","online"],["offline","offline"]]), F.num("page_size","Page Size",{value:100}) ],
+        dataKey:"items" }
+    ]
+  },
+  threatfox:{
+    name:"ThreatFox", tag:"BEARER", swatch:"#58a6ff",
+    blurb:"Indicators of compromise (IOCs) tied to malware.",
+    ops:[
+      { id:"get_iocs", label:"List IOCs", desc:"Fetch indicators of compromise.",
+        method:"GET", path:"iocs",
+        fields:[ F.text("tag","Tag (e.g. botnet)"), F.text("malware_printable","Malware Family"), F.num("page_size","Page Size",{value:100}) ],
+        dataKey:"items" },
+      { id:"get_tags", label:"List Tags", desc:"All tags known to ThreatFox.",
+        method:"GET", path:"tags", fields:[], dataKey:"items" },
+      { id:"get_families", label:"List Malware Families", desc:"All supported malware family labels.",
+        method:"GET", path:"families", fields:[], dataKey:"items" },
+      { id:"get_threats", label:"List Threat Types", desc:"Supported threat types.",
+        method:"GET", path:"threats", fields:[], dataKey:"items" }
+    ]
+  },
+  malwarebazaar:{
+    name:"MalwareBazaar", tag:"BEARER", swatch:"#d29922",
+    blurb:"Confirmed malware samples + rich sample intel.",
+    ops:[
+      { id:"get_samples", label:"List Samples", desc:"Fetch malware samples.",
+        method:"GET", path:"samples",
+        fields:[ F.text("tag","Tag"), F.text("signature","Signature"), F.num("page_size","Page Size",{value:100}) ],
+        dataKey:"items" },
+      { id:"get_tags", label:"List Tags", desc:"Available sample tags.",
+        method:"GET", path:"tags", fields:[], dataKey:"items" }
+    ]
+  },
+  yaraify:{
+    name:"YARAify", tag:"BEARER", swatch:"#3fb950",
+    blurb:"Scan files against thousands of YARA rules.",
+    ops:[
+      { id:"get_tasks", label:"List Tasks", desc:"Recent YARA scan tasks.",
+        method:"GET", path:"tasks",
+        fields:[ F.num("page_size","Page Size",{value:100}) ],
+        dataKey:"items" },
+      { id:"get_rules", label:"List Rules", desc:"Available YARA rules.",
+        method:"GET", path:"rules",
+        fields:[ F.num("page_size","Page Size",{value:100}) ],
+        dataKey:"items" }
+    ]
+  }
+};
+
+
+/* =====================================================================
+   STATE
+   ===================================================================== */
+let CUR_SVC = "urlhaus";
+let CUR_OP  = SERVICES.urlhaus.ops[0];
+let LAST = { rows:[], columns:[], raw:null, view:"table", sort:{col:null,dir:1}, label:"" };
+
+/* =====================================================================
+   ELEMENTS
+   ===================================================================== */
+const $ = (s)=>document.querySelector(s);
+const rail=$("#rail"), svcTitle=$("#svcTitle"), svcSub=$("#svcSub");
+const endpointSel=$("#endpointSel"), epDesc=$("#epDesc"), reqForm=$("#reqForm");
+const outBody=$("#outBody"), outStatus=$("#outStatus"), outPill=$("#outPill");
+const viewTabs=$("#viewTabs"), exportCsv=$("#exportCsv"), exportJson=$("#exportJson");
+const logBody=$("#logBody"), authKey=$("#authKey"), authMode=$("#authMode");
+const filterWrap=$("#filterWrap"), filterInput=$("#filterInput"), rowCount=$("#rowCount");
+
+/* =====================================================================
+   RAIL
+   ===================================================================== */
+function buildRail(){
+  rail.innerHTML = '<h4>services</h4>';
+  for(const [key,svc] of Object.entries(SERVICES)){
+    const el=document.createElement("div");
+    el.className="svc"+(key===CUR_SVC?" active":"");
+    el.innerHTML=`<span class="swatch" style="background:${svc.swatch}"></span>
+                  <span>${svc.name}</span><span class="tag">${svc.tag}</span>`;
+    el.onclick=()=>selectService(key);
+    rail.appendChild(el);
+  }
+  const h=document.createElement("h4"); h.style.marginTop="14px"; h.textContent="auth"; rail.appendChild(h);
+  const info=document.createElement("div");
+  info.style.cssText="padding:6px 18px;color:var(--ink-faint);font-size:11px;line-height:1.55;font-family:var(--mono)";
+  info.innerHTML=`Ensure your token maps correctly in the header based on your Spamhaus tier.`;
+  rail.appendChild(info);
+}
+
+function selectService(key){
+  CUR_SVC=key;
+  CUR_OP=SERVICES[key].ops[0];
+  buildRail();
+  const svc=SERVICES[key];
+  svcTitle.innerHTML=`<span class="swatch" style="display:inline-block;width:11px;height:11px;border-radius:2px;background:${svc.swatch}"></span>${svc.name}`;
+  svcSub.textContent=svc.blurb;
+  endpointSel.innerHTML="";
+  svc.ops.forEach((op,i)=>{
+    const o=document.createElement("option"); o.value=i; o.textContent=op.label+(op.danger?"  ⚠":"");
+    endpointSel.appendChild(o);
+  });
+  endpointSel.value=0;
+  selectOp(0);
+}
+
+endpointSel.onchange=()=>selectOp(+endpointSel.value);
+function selectOp(i){
+  CUR_OP=SERVICES[CUR_SVC].ops[i];
+  epDesc.textContent=CUR_OP.desc;
+  buildForm(CUR_OP);
+}
+
+/* =====================================================================
+   FORM BUILDER
+   ===================================================================== */
+function buildForm(op){
+  reqForm.innerHTML="";
+  for(const f of op.fields){
+    const wrap=document.createElement("div"); wrap.className="field";
+    if(f.type==="check"){
+      const lab=document.createElement("label"); lab.className="checkrow";
+      const cb=document.createElement("input"); cb.type="checkbox"; cb.name=f.name; cb.checked=!!f.value;
+      const sp=document.createElement("span"); sp.textContent=f.label;
+      lab.append(cb,sp); wrap.appendChild(lab);
+    } else {
+      const lab=document.createElement("label");
+      lab.innerHTML=f.label+(f.required?'<span class="req-star">*</span>':"");
+      wrap.appendChild(lab);
+      let inp;
+      if(f.type==="area"){ inp=document.createElement("textarea"); }
+      else if(f.type==="select"){
+        inp=document.createElement("select");
+        f.options.forEach(([v,t])=>{const o=document.createElement("option");o.value=v;o.textContent=t;inp.appendChild(o);});
+      }
+      else if(f.type==="file"){
+        inp=document.createElement("input"); inp.type="file"; inp.style.display="none";
+        const drop=document.createElement("div"); drop.className="file-drop"; drop.textContent="click to choose a file";
+        drop.onclick=()=>inp.click();
+        inp.onchange=()=>{ if(inp.files[0]){drop.textContent=inp.files[0].name+"  ("+inp.files[0].size+" bytes)";drop.classList.add("has");} };
+        inp.name=f.name; wrap.append(drop,inp); reqForm.appendChild(wrap); continue;
+      }
+      else { inp=document.createElement("input"); inp.type=f.type==="number"?"number":"text"; }
+      inp.name=f.name;
+      if(f.placeholder)inp.placeholder=f.placeholder;
+      if(f.value!==undefined)inp.value=f.value;
+      if(f.min!==undefined)inp.min=f.min;
+      if(f.max!==undefined)inp.max=f.max;
+      wrap.appendChild(inp);
+      if(f.hint){const h=document.createElement("div");h.className="hint";h.textContent=f.hint;wrap.appendChild(h);}
+    }
+    reqForm.appendChild(wrap);
+  }
+  const btn=document.createElement("button");
+  btn.type="submit"; btn.className="run"; btn.id="runBtn";
+  btn.innerHTML=`<span>▶ run request</span>`;
+  reqForm.appendChild(btn);
+}
+
+reqForm.onsubmit=(e)=>{ e.preventDefault(); runRequest(); };
+
+/* =====================================================================
+   COLLECT + SEND
+   ===================================================================== */
+function collectFields(op){
+  const out={};
+  for(const f of op.fields){
+    const el=reqForm.elements[f.name];
+    if(!el) continue;
+    if(f.type==="check") out[f.name]=el.checked;
+    else if(f.type==="file") out[f.name]=el.files[0]||null;
+    else if(f.type==="number") out[f.name]= el.value===""? "" : Number(el.value);
+    else out[f.name]=el.value.trim();
+  }
+  return out;
+}
+
+async function runRequest(){
+  const op=CUR_OP;
+  const fields=collectFields(op);
+
+  for(const f of op.fields){
+    if(!f.required) continue;
+    const v=fields[f.name];
+    if(v===""||v==null){ toast("missing required: "+f.label); return; }
+  }
+
+  const runBtn=$("#runBtn");
+  runBtn.disabled=true; runBtn.innerHTML=`<span class="spin"></span><span>running…</span>`;
+  outStatus.textContent="requesting "+SERVICES[CUR_SVC].name+" · "+op.label+" …";
+  outPill.innerHTML="";
+
+  try{
+    let result = await sendProxy(op,fields);
+    handleResult(op,result);
+  }catch(err){
+    outStatus.textContent="error";
+    outPill.innerHTML=`<span class="pill bad">FAILED</span>`;
+    outBody.innerHTML=`<div class="empty"><div class="big" style="color:var(--red)">Request failed</div><div class="small">${escapeHtml(err.message||String(err))}</div></div>`;
+    logLine(CUR_SVC,op.label,"ERR");
+  }finally{
+    runBtn.disabled=false; runBtn.innerHTML=`<span>▶ run request</span>`;
+  }
+}
+
+function buildPayload(op,fields){
+  const body=Object.assign({}, op.base||{});
+  for(const [k,v] of Object.entries(fields)){
+    if(v==="" || v==null) continue;
+    body[k]=v;
+  }
+  for(const f of op.fields){
+    if(f.type==="check" && f.name in fields){ body[f.name]=fields[f.name]?1:0; }
+  }
+  let finalBody=body;
+  if(op.rewrite){ finalBody=op.rewrite(Object.assign({}, body)); finalBody=Object.assign({}, op.base||{}, finalBody); }
+
+  let path=op.path||"";
+  if(path){ path=path.replace(/\{(\w+)\}/g,(m,k)=> (fields[k]!==undefined?fields[k]:"")); }
+
+  return {
+    service:CUR_SVC,
+    auth_key:authKey.value,
+    auth_mode:authMode.value,
+    method: op.method==="GET" ? "GET" : "POST",
+    body_type: op.method==="GET" ? "none" : op.body_type,
+    body: op.method==="GET" ? finalBody : finalBody,
+    path_suffix: path,
+    expect: op.binary ? "binary" : "auto",
+  };
+}
+
+async function sendProxy(op,fields){
+  const payload=buildPayload(op,fields);
+  const r=await fetch("/api/proxy",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+  const j=await r.json();
+  if(!r.ok) throw new Error(j.error||("proxy "+r.status));
+  return j;
+}
+
+/* =====================================================================
+   HANDLE RESULT
+   ===================================================================== */
+function handleResult(op,res){
+  logLine(CUR_SVC, op.label, res.status||"200");
+
+  if(res.kind==="binary"){
+    const bytes=base64ToBytes(res.b64);
+    const name=guessFilename(res.disposition) || (CUR_SVC+"_sample.zip");
+    triggerDownload(bytes, res.content_type, name);
+    outStatus.textContent="binary received";
+    outPill.innerHTML=`<span class="pill ok">${res.status} · ${bytes.length} bytes</span>`;
+    outBody.innerHTML=`<div class="empty"><div class="big" style="color:var(--green)">Binary downloaded</div><div class="small">${escapeHtml(name)} (${bytes.length} bytes) saved. Zipped samples use the password <b>infected</b>.</div></div>`;
+    viewTabs.style.display="none"; filterWrap.style.display="none";
+    exportCsv.disabled=true; exportJson.disabled=true;
+    return;
+  }
+
+  const j=res.json;
+  const ok = res.status>=200 && res.status<300;
+  outStatus.textContent=res.url ? truncate(res.url,60) : "done";
+
+  let qs = j && (j.query_status || j.task_status);
+  let badge = ok && (!qs || qs==="ok" || qs==="processed" || qs==="queued");
+  outPill.innerHTML = `<span class="pill ${badge?'ok':'bad'}">${res.status}${qs?' · '+qs:''}</span>`;
+
+  if(j==null){
+    LAST={rows:[],columns:[],raw:res.text,view:"json",label:op.label};
+    renderView("json");
+    showTabsForJsonOnly();
+    return;
+  }
+
+  let rows=extractRows(op,j);
+  LAST={rows, columns: rows.length?inferColumns(rows):[], raw:j, view:"table", sort:{col:null,dir:1}, label:op.label};
+  exportCsv.disabled = rows.length===0;
+  exportJson.disabled = false;
+  viewTabs.style.display="flex";
+  setActiveTab(rows.length?"table":"json");
+  renderView(rows.length?"table":"json");
+}
+
+function extractRows(op,j){
+  let d = op.dataKey ? j[op.dataKey] : (j.items || j.data);
+  if(d==null) return [];
+  if(Array.isArray(d)) return d.map(flattenRow);
+  if(typeof d==="object"){
+    if(op.dataIsMap){
+      return Object.entries(d).map(([k,v])=> typeof v==="object" && v!==null ? flattenRow({key:k,...v}) : {key:k,value:v});
+    }
+    return [flattenRow(d)];
+  }
+  return [];
+}
+
+function flattenRow(obj){
+  const out={};
+  for(const [k,v] of Object.entries(obj)){
+    if(v==null){ out[k]=""; }
+    else if(Array.isArray(v)){
+      if(v.length && typeof v[0]==="object") out[k]=v.length+" item(s)";
+      else out[k]=v.join(", ");
+    }
+    else if(typeof v==="object"){ out[k]=JSON.stringify(v); }
+    else out[k]=v;
+  }
+  return out;
+}
+
+function inferColumns(rows){
+  const seen=[];
+  for(const r of rows) for(const k of Object.keys(r)) if(!seen.includes(k)) seen.push(k);
+  const priority=["id","key","ioc","url","host","sha256_hash","md5_hash","file_name","signature",
+                  "malware_printable","threat_type","ioc_type","tags","url_status","confidence_level",
+                  "first_seen","last_seen","tlp","rule_name","file_type","file_size","reporter"];
+  seen.sort((a,b)=>{
+    const ia=priority.indexOf(a), ib=priority.indexOf(b);
+    if(ia===-1&&ib===-1)return 0; if(ia===-1)return 1; if(ib===-1)return -1; return ia-ib;
+  });
+  return seen;
+}
+
+/* =====================================================================
+   VIEWS
+   ===================================================================== */
+viewTabs.querySelectorAll("button").forEach(b=>b.onclick=()=>{ setActiveTab(b.dataset.view); renderView(b.dataset.view); });
+function setActiveTab(v){ LAST.view=v; viewTabs.querySelectorAll("button").forEach(b=>b.classList.toggle("active",b.dataset.view===v)); }
+function showTabsForJsonOnly(){ viewTabs.style.display="flex"; setActiveTab("json"); exportJson.disabled=false; exportCsv.disabled=true; }
+
+function renderView(v){
+  filterWrap.style.display = (v==="table" && LAST.rows.length) ? "flex" : "none";
+  if(v==="json") return renderJson();
+  if(v==="cards") return renderCards();
+  return renderTable();
+}
+
+function renderTable(){
+  const rows=filteredRows();
+  if(!LAST.rows.length){ outBody.innerHTML=`<div class="empty"><div class="big">No tabular data</div><div class="small">This response has no list to tabulate — check the JSON view.</div></div>`; return; }
+  rowCount.textContent=rows.length+" / "+LAST.rows.length+" rows";
+  let cols=LAST.columns;
+  let html='<table><thead><tr>';
+  for(const c of cols){
+    const arr = LAST.sort.col===c ? `<span class="arr">${LAST.sort.dir>0?'▲':'▼'}</span>` : "";
+    html+=`<th data-col="${escapeAttr(c)}">${escapeHtml(c)}${arr}</th>`;
+  }
+  html+='</tr></thead><tbody>';
+  for(const r of rows){
+    html+='<tr>';
+    for(const c of cols){ html+='<td class="'+cellClass(c)+'">'+fmtCell(c,r[c])+'</td>'; }
+    html+='</tr>';
+  }
+  html+='</tbody></table>';
+  outBody.innerHTML=html;
+  outBody.querySelectorAll("th").forEach(th=>th.onclick=()=>sortBy(th.dataset.col));
+}
+
+function cellClass(col){
+  if(["url","ioc","reference","malware_malpedia","malware_bazaar"].includes(col)) return "wrap";
+  return "";
+}
+function fmtCell(col,val){
+  if(val===""||val==null) return '<span class="nl" style="color:var(--ink-faint)">—</span>';
+  let s=String(val);
+  if(col==="tlp") return `<span class="badge tlp-${escapeAttr(s)}">${escapeHtml(s)}</span>`;
+  if(col==="url_status") return `<span class="status-${s==='online'?'online':'offline'}">${escapeHtml(s)}</span>`;
+  if(col==="confidence_level") return `<span class="conf">${escapeHtml(s)}</span>`;
+  if(/^https?:\/\//.test(s)) return `<a href="${escapeAttr(s)}" target="_blank" rel="noopener" class="mono">${escapeHtml(truncate(s,70))}</a>`;
+  return `<span class="mono">${escapeHtml(truncate(s,120))}</span>`;
+}
+
+function sortBy(col){
+  if(LAST.sort.col===col) LAST.sort.dir*=-1; else { LAST.sort.col=col; LAST.sort.dir=1; }
+  LAST.rows.sort((a,b)=>{
+    let x=a[col], y=b[col];
+    const nx=parseFloat(x), ny=parseFloat(y);
+    if(!isNaN(nx)&&!isNaN(ny)&&String(x).trim()!==""&&String(y).trim()!==""){ return (nx-ny)*LAST.sort.dir; }
+    return String(x).localeCompare(String(y))*LAST.sort.dir;
+  });
+  renderTable();
+}
+
+function filteredRows(){
+  const q=(filterInput.value||"").toLowerCase().trim();
+  if(!q) return LAST.rows;
+  return LAST.rows.filter(r=>LAST.columns.some(c=>String(r[c]).toLowerCase().includes(q)));
+}
+filterInput.oninput=()=>{ if(LAST.view==="table") renderTable(); };
+
+function renderCards(){
+  const rows=LAST.rows;
+  const stats=summarize(rows);
+  let html='<div class="cards">';
+  for(const s of stats){ html+=`<div class="card"><div class="k">${escapeHtml(s.k)}</div><div class="v ${s.cls||''}">${escapeHtml(String(s.v))}</div></div>`; }
+  html+='</div>';
+  if(!stats.length) html=`<div class="empty"><div class="big">Nothing to summarize</div><div class="small">Try the table or JSON view.</div></div>`;
+  outBody.innerHTML=html;
+}
+
+function summarize(rows){
+  if(!rows.length) return [];
+  const out=[{k:"results",v:rows.length,cls:"red"}];
+  const count=(col)=>{ const m={}; rows.forEach(r=>{const v=r[col]; if(v!==""&&v!=null){m[v]=(m[v]||0)+1;}}); return m; };
+  const top=(col,label,cls)=>{ const m=count(col); const e=Object.entries(m).sort((a,b)=>b[1]-a[1])[0]; if(e) out.push({k:label,v:e[0]+" ("+e[1]+")",cls}); };
+  const cols=LAST.columns;
+  if(cols.includes("url_status")){ const m=count("url_status"); out.push({k:"online",v:m.online||0,cls:"green"}); out.push({k:"offline",v:m.offline||0}); }
+  if(cols.includes("malware_printable")) top("malware_printable","top malware","amber");
+  else if(cols.includes("signature")) top("signature","top signature","amber");
+  if(cols.includes("threat_type")) top("threat_type","top threat type");
+  if(cols.includes("ioc_type")) top("ioc_type","top ioc type");
+  if(cols.includes("file_type")) top("file_type","top file type");
+  if(cols.includes("tlp")) top("tlp","most common TLP");
+  if(cols.includes("reporter")) { out.push({k:"distinct reporters",v:Object.keys(count("reporter")).length}); }
+  return out;
+}
+
+function renderJson(){
+  const data = LAST.raw;
+  const str = typeof data==="string" ? data : JSON.stringify(data,null,2);
+  outBody.innerHTML='<pre class="json">'+syntaxHighlight(str)+'</pre>';
+}
+
+/* =====================================================================
+   EXPORT
+   ===================================================================== */
+exportJson.onclick=()=>{
+  const data=LAST.raw;
+  const str=typeof data==="string"?data:JSON.stringify(data,null,2);
+  triggerDownload(new TextEncoder().encode(str),"application/json", fname("json"));
+  toast("JSON exported");
+};
+exportCsv.onclick=()=>{
+  if(!LAST.rows.length){ toast("no rows to export"); return; }
+  const cols=LAST.columns;
+  const esc=(v)=>{ let s=String(v==null?"":v); if(/[",\n]/.test(s)) s='"'+s.replace(/"/g,'""')+'"'; return s; };
+  let csv=cols.map(esc).join(",")+"\n";
+  for(const r of LAST.rows){ csv+=cols.map(c=>esc(r[c])).join(",")+"\n"; }
+  triggerDownload(new TextEncoder().encode(csv),"text/csv", fname("csv"));
+  toast("CSV exported · "+LAST.rows.length+" rows");
+};
+function fname(ext){ return `${CUR_SVC}_${(LAST.label||'result').replace(/\W+/g,'_').toLowerCase()}_${Date.now()}.${ext}`; }
+
+/* =====================================================================
+   REQUEST LOG (signature element)
+   ===================================================================== */
+function logLine(svc,ep,code){
+  const ok = String(code).startsWith("2");
+  const ln=document.createElement("div"); ln.className="log-line";
+  const t=new Date().toLocaleTimeString();
+  ln.innerHTML=`<span class="ts">${t}</span><span class="svc">${SERVICES[svc].name}</span>`+
+                 `<span class="ep">${escapeHtml(ep)}</span><span class="code ${ok?'ok':'bad'}">${escapeHtml(String(code))}</span>`;
+  logBody.prepend(ln);
+}
+$("#clearLog").onclick=()=>{ logBody.innerHTML=""; };
+
+/* =====================================================================
+   UTIL
+   ===================================================================== */
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function escapeAttr(s){return escapeHtml(s);}
+function truncate(s,n){s=String(s);return s.length>n?s.slice(0,n-1)+"…":s;}
+function toast(msg){const t=$("#toast");t.textContent=msg;t.classList.add("show");clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove("show"),2200);}
+function base64ToBytes(b64){const bin=atob(b64);const a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return a;}
+function triggerDownload(bytes,type,name){const blob=new Blob([bytes],{type});const u=URL.createObjectURL(blob);const a=document.createElement("a");a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),4000);}
+function guessFilename(disp){if(!disp)return null;const m=/filename="?([^"]+)"?/.exec(disp);return m?m[1]:null;}
+function syntaxHighlight(json){
+  json=json.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  return json.replace(/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g,
+    (m)=>{let cls="n";if(/^"/.test(m)){cls=/:$/.test(m)?"k":"s";}else if(/true|false/.test(m))cls="b";else if(/null/.test(m))cls="nl";return '<span class="'+cls+'">'+m+'</span>';});
+}
+
+authKey.value="";
+$("#toggleKey").onclick=()=>{ authKey.type = authKey.type==="password"?"text":"password"; };
+
+/* health check */
+fetch("/health").then(r=>r.json()).then(()=>{$("#healthDot").classList.add("live");}).catch(()=>{$("#healthDot").classList.add("err");});
+
+/* boot */
+buildRail();
+selectService("urlhaus");
+</script>
+</body>
+</html>
